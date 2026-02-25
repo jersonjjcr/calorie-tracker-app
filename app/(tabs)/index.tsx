@@ -1,98 +1,162 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import React, { useState, useEffect } from "react";
+import { View, StyleSheet, ScrollView } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+import ProgressSection from "@/components/ProgressSection";
+import MealSection from "@/components/MealSection";
+import CalorieGoalSetup from "@/components/CalorieGoalSetup";
+import { foodDatabase } from "@/data/foodDatabase";
+import { calculateNutrients } from "@/utils/calculations";
+import { Meals } from "@/types/meal";
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+  const [calorieGoal, setCalorieGoal] = useState<number | null>(null);
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+  const [meals, setMeals] = useState<Meals>({
+    desayuno: [],
+    almuerzo: [],
+    cena: [],
+  });
+
+  const [foodName, setFoodName] = useState("");
+  const [grams, setGrams] = useState("");
+
+  useEffect(() => {
+    loadGoal();
+  }, []);
+
+  const loadGoal = async () => {
+    try {
+      const savedGoal = await AsyncStorage.getItem("calorieGoal");
+      if (savedGoal) {
+        setCalorieGoal(Number(savedGoal));
+      }
+    } catch (error) {
+      console.log("Error loading goal:", error);
+    }
+  };
+
+  const saveGoal = async (goal: number) => {
+    try {
+      await AsyncStorage.setItem("calorieGoal", goal.toString());
+      setCalorieGoal(goal);
+    } catch (error) {
+      console.log("Error saving goal:", error);
+    }
+  };
+
+  const addFood = (mealType: keyof Meals) => {
+    if (!grams || !foodName) return;
+
+    const foodData =
+      foodDatabase.comidas[foodName] ||
+      foodDatabase.bebidas[foodName];
+
+    if (!foodData) return;
+
+    const nutrients = calculateNutrients(
+      Number(grams),
+      foodData.protein,
+      foodData.calories
+    );
+
+    const newMeals: Meals = {
+      ...meals,
+      [mealType]: [
+        ...meals[mealType],
+        {
+          name: foodName,
+          grams: Number(grams),
+          ...nutrients,
+        },
+      ],
+    };
+
+    setMeals(newMeals);
+    setFoodName("");
+    setGrams("");
+  };
+
+  const allMeals = [
+    ...meals.desayuno,
+    ...meals.almuerzo,
+    ...meals.cena,
+  ];
+
+  const totalProtein = allMeals.reduce(
+    (sum, item) => sum + item.protein,
+    0
   );
+
+  const totalCalories = allMeals.reduce(
+    (sum, item) => sum + item.calories,
+    0
+  );
+
+  // 🔥 Si no hay meta configurada
+  if (!calorieGoal) {
+    return <CalorieGoalSetup onSave={saveGoal} />;
+  }
+
+ 
+  return (
+  <View style={styles.screen}>
+    <ScrollView
+      contentContainerStyle={styles.scrollContent}
+      showsVerticalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+    >
+      <ProgressSection
+        protein={totalProtein}
+        calories={totalCalories}
+        calorieGoal={calorieGoal}
+        proteinGoal={180}
+      />
+
+      <MealSection
+        title="🍳 Desayuno"
+        items={meals.desayuno}
+        foodName={foodName}
+        grams={grams}
+        setFoodName={setFoodName}
+        setGrams={setGrams}
+        onAdd={() => addFood("desayuno")}
+      />
+
+      <MealSection
+        title="🍗 Almuerzo"
+        items={meals.almuerzo}
+        foodName={foodName}
+        grams={grams}
+        setFoodName={setFoodName}
+        setGrams={setGrams}
+        onAdd={() => addFood("almuerzo")}
+      />
+
+      <MealSection
+        title="🌙 Cena"
+        items={meals.cena}
+        foodName={foodName}
+        grams={grams}
+        setFoodName={setFoodName}
+        setGrams={setGrams}
+        onAdd={() => addFood("cena")}
+      />
+    </ScrollView>
+  </View>
+);
+
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  screen: {
+    flex: 1,
+    backgroundColor: "#121212",
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
-  },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  scrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 60,
+    paddingBottom: 100, // 🔥 espacio extra para que siempre pueda bajar
+    flexGrow: 1, // 🔥 clave para que el scroll funcione correctamente
   },
 });
